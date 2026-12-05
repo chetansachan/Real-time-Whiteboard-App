@@ -242,6 +242,10 @@ export default function Dashboard() {
             </div>
           ) : filteredBoards.length === 0 && searchQuery ? (
             <div className="notebook-state-msg">No boards found matching &quot;{searchQuery}&quot;</div>
+          ) : filteredBoards.length === 0 ? (
+            <div className="notebook-state-msg">
+              No boards on this browser yet. Create one, or join a partner&apos;s board with its ID.
+            </div>
           ) : (
             filteredBoards.map((b, idx) => {
               const IconComp = CARD_ICONS[idx % CARD_ICONS.length];
