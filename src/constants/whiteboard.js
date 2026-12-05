@@ -42,8 +42,8 @@ export const TOOLS = [
 
 export const DEFAULT_ROOM = {
   id: "demo-room",
-  name: "Story Room",
+  name: "Whiteboard Room",
   isJoined: false,
-  userName: "Chetan",
+  userName: "",
   participants: []
 };

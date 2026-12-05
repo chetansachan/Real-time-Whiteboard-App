@@ -9,6 +9,7 @@ import {
   getElementsInBox,
   joinRoom,
   leaveRoom,
+  mergeRemoteBoardMetadata,
   moveElements,
   sanitizeBoard,
   toggleSelection,
@@ -18,6 +19,22 @@ import {
 function boardCopy() {
   return structuredClone(initialBoard);
 }
+
+describe("room membership", () => {
+  it("does not fake a joined room when a board is opened", () => {
+    const board = mergeRemoteBoardMetadata(boardCopy(), { boardId: "b1", title: "Shared board" });
+    expect(board.room.isJoined).toBe(false);
+    expect(board.room.userName).toBe("");
+    expect(board.room.name).toBe("Shared board");
+  });
+
+  it("joins under the name the visitor typed", () => {
+    const joined = joinRoom(boardCopy(), { roomName: "Shared board", userName: "  Bob  " });
+    expect(joined.room.isJoined).toBe(true);
+    expect(joined.room.userName).toBe("Bob");
+    expect(joined.room.participants).toEqual(["Bob"]);
+  });
+});
 
 describe("starter template behavior", () => {
   it("removes default template drawings when the first user stroke is added", () => {

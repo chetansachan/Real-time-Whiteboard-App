@@ -74,8 +74,10 @@ export function mergeRemoteBoardMetadata(currentBoard, remoteBoard) {
     activePageId: activePageStillExists ? currentBoard.activePageId : nextPages[0]?.id || currentBoard.activePageId,
     room: {
       ...currentBoard.room,
-      name: remoteBoard.title || currentBoard.room.name || "Whiteboard Room",
-      isJoined: true
+      // Loading a board must not fake a joined room: joining is a real
+      // presence action, so a stranger opening a link still sees the
+      // "join with your name" prompt.
+      name: remoteBoard.title || currentBoard.room.name || "Whiteboard Room"
     }
   };
 }
