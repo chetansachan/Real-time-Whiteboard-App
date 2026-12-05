@@ -335,13 +335,16 @@ export function useWhiteboardController({ boardId, enabled, onToast }) {
   }, [state.board?.boardId, state.board?.room?.isJoined, state.board?.room?.userName, rememberMembership]);
 
   // Announce ourselves on every (re)connect: the hub replies with the
-  // participant list and tells the room who just joined.
+  // participant list and tells the room who just joined. This is also the
+  // moment a board we are standing in becomes "ours" on the home page, so
+  // it covers a direct share link as well as the join form.
   useEffect(() => {
     if (ws.status !== "connected") return;
     const name = getDisplayName();
     if (!name) return;
     ws.sendMessage({ type: "presence.join", sender: name });
-  }, [ws.status, ws.sendMessage]);
+    rememberMembership(state.board?.boardId, name);
+  }, [ws.status, ws.sendMessage, state.board?.boardId, rememberMembership]);
 
   // Leaving the page should drop us from the editor count right away
   // rather than waiting for the server's ping timeout.
