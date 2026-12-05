@@ -2,6 +2,10 @@ import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BookOpen, Code, Copy, Edit2, Grid, List, MoreVertical, Palette, Plus, RefreshCw, Scroll, Shapes, Layers, Sparkles, Trash2, UserRoundPlus, X, Search, Play, Users } from "lucide-react";
 import { useBoardsList } from "../hooks/useBoardApi.js";
+// This dashboard used to call relative /api/... paths, which only resolve
+// through the Vite dev proxy. The deployed UI is a separate origin from the
+// API, so every call goes through the configured base URL instead.
+import { createBoard, deleteBoard, getBoard, updateBoardTitle } from "../services/boardApi.js";
 import { useToast } from "../hooks/useToast.js";
 import Modal from "../components/Modal.jsx";
 import LoadingSpinner from "../components/LoadingSpinner.jsx";
@@ -55,8 +59,7 @@ export default function Dashboard() {
   const handleOpenBoard = useCallback(
     async (boardId, title) => {
       try {
-        const res = await fetch(`/api/boards/${boardId}`);
-        if (!res.ok) throw new Error(`status ${res.status}`);
+        await getBoard(boardId);
         navigate(`/board/${boardId}`);
         toast.show(`Opened: ${title || "Board"}`);
       } catch {
@@ -71,7 +74,7 @@ export default function Dashboard() {
       setActiveMenuBoardId(null);
       if (!window.confirm(`Are you sure you want to delete "${b.title || "Untitled board"}"?`)) return;
       try {
-        await fetch(`/api/boards/${b.boardId}`, { method: "DELETE" });
+        await deleteBoard(b.boardId);
         refetch();
         toast.show("Board deleted");
       } catch {
@@ -370,13 +373,7 @@ function CreateBoardModal({ open, onClose, onCreated, showToast }) {
     if (submitting) return;
     setSubmitting(true);
     try {
-      const res = await fetch("/api/boards", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim() || "Untitled board" })
-      });
-      if (!res.ok) throw new Error("create failed");
-      const board = await res.json();
+      const board = await createBoard(title.trim() || "Untitled board");
       onClose();
       reset();
       onCreated(board.boardId);
@@ -447,8 +444,7 @@ function JoinBoardModal({ open, onClose, onJoined, showToast }) {
     }
     setSubmitting(true);
     try {
-      const res = await fetch(`/api/boards/${encodeURIComponent(boardId.trim())}`);
-      if (!res.ok) throw new Error("not found");
+      await getBoard(boardId.trim());
       onClose();
       onJoined(boardId.trim());
       showToast(`Joined board as ${userName || "Partner"}!`);
@@ -519,12 +515,7 @@ function RenameBoardModal({ board, title, setTitle, onClose, showToast }) {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const res = await fetch(`/api/boards/${encodeURIComponent(board.boardId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim() || "Untitled board" })
-      });
-      if (!res.ok) throw new Error("rename failed");
+      await updateBoardTitle(board.boardId, title.trim() || "Untitled board");
       onClose();
       showToast("Board renamed!");
     } catch {
