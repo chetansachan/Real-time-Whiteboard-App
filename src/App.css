@@ -607,9 +607,16 @@ button:disabled {
 .card-board-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+  row-gap: 4px;
   color: #8e918f;
   font-size: 13px;
+}
+
+/* Never break a date, a page count or the shared badge mid-word. */
+.card-board-meta > span {
+  white-space: nowrap;
 }
 
 .meta-sep {
