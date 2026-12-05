@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 
 /**
- * Accessible modal: focus trap, ESC to close, click-outside to close.
+ * Accessible modal: ESC to close, click-outside to close, focus moved into the
+ * dialog on open and restored to the opener on close.
  *
  * @param {object} props
  * @param {string} props.title
@@ -14,22 +15,31 @@ import { X } from "lucide-react";
 export default function Modal({ title, open, onClose, children, footer }) {
   const dialogRef = useRef(null);
   const lastFocusedRef = useRef(null);
+  // Parents pass inline handlers, so onClose gets a new identity on every
+  // render (i.e. on every keystroke typed into a field inside the modal).
+  // Keeping it in a ref lets the effect below depend on `open` alone; otherwise
+  // its cleanup/rerun cycle yanked focus out of the input after each character.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
     lastFocusedRef.current = document.activeElement;
     const node = dialogRef.current;
     if (node) {
-      const focusable = node.querySelector(
-        'input, textarea, select, button:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      );
-      focusable?.focus();
+      // Prefer a text field (naming/typing is the common case) over the first
+      // focusable element, which is the close button in this dialog's markup.
+      const target =
+        node.querySelector(
+          'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"]'
+        ) || node.querySelector('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])');
+      target?.focus();
     }
 
     const onKey = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose?.();
+        onCloseRef.current?.();
       }
     };
     document.addEventListener("keydown", onKey);
@@ -43,7 +53,7 @@ export default function Modal({ title, open, onClose, children, footer }) {
         lastFocusedRef.current.focus();
       }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
