@@ -32,6 +32,15 @@ import { useBoardWebSocket } from "./useBoardWebSocket.js";
 import { usePersistentBoard } from "./usePersistentBoard.js";
 import { exportBoardPng } from "../utils/export.js";
 import { savePageElements } from "../services/boardApi.js";
+import { getDisplayName, rememberName } from "../services/identity.js";
+
+// Chat lines carry a server timestamp (RFC3339); render a short local
+// time so bubbles read like "Ana · 14:32".
+const formatChatTime = (iso) => {
+  const when = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(when.getTime())) return "";
+  return when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
 
 // ---------------------------------------------------------------------------
 // Reducer
@@ -91,8 +100,13 @@ function canvasReducer(state, action) {
       return { ...state, board: { ...state.board, ...action.board } };
     case "LEAVE_ROOM":
       return { ...state, board: { ...state.board, ...action.board }, selectedIds: [] };
-    case "ADD_CHAT_MESSAGE":
-      return { ...state, board: { ...state.board, chat: [...state.board.chat, action.message] } };
+    case "ADD_CHAT_MESSAGE": {
+      const chat = state.board.chat || [];
+      // The server echoes every chat line back to all clients, so the
+      // sender would otherwise render its own message twice.
+      if (action.message?.id && chat.some((m) => m.id === action.message.id)) return state;
+      return { ...state, board: { ...state.board, chat: [...chat, action.message] } };
+    }
     case "SET_SELECTED_IDS":
       return { ...state, selectedIds: action.ids };
     default:
@@ -226,14 +240,24 @@ export function useWhiteboardController({ boardId, enabled, onToast }) {
         }
       }
       const type = data.type || msg.type;
-      if (type === "chat" && data.text && data.author) {
+      if (type === "presence") {
+        const participants = Array.isArray(data.participants) ? data.participants : [];
+        dispatch({
+          type: "SET_BOARD",
+          updater: (current) => ({
+            ...current,
+            room: { ...current.room, participants, isJoined: true }
+          })
+        });
+      } else if (type === "chat" && data.text) {
         dispatch({
           type: "ADD_CHAT_MESSAGE",
           message: {
-            id: createId("chat"),
-            author: data.author,
+            id: data.id || createId("chat"),
+            author: data.author || "Guest",
             text: data.text,
-            time: "now"
+            time: formatChatTime(data.at),
+            system: Boolean(data.system)
           }
         });
       } else if (["elements", "draw", "move", "delete", "clear"].includes(type)) {
@@ -282,6 +306,29 @@ export function useWhiteboardController({ boardId, enabled, onToast }) {
   useEffect(() => {
     wsRef.current = ws;
   }, [ws]);
+
+  // Opening a board (the creator, or a partner arriving through a share
+  // link) joins the room under the stored display name. There is no
+  // separate "join room" step, and the hub learns about us on connect.
+  useEffect(() => {
+    const name = getDisplayName();
+    const current = state.board;
+    if (!name || !current?.boardId) return;
+    if (current.room?.isJoined && current.room?.userName === name) return;
+    dispatch({
+      type: "JOIN_ROOM",
+      board: joinRoom(current, { roomName: current.room?.name || current.title, userName: name })
+    });
+  }, [state.board?.boardId, state.board?.room?.isJoined, state.board?.room?.userName]);
+
+  // Announce ourselves on every (re)connect: the hub replies with the
+  // participant list and tells the room who just joined.
+  useEffect(() => {
+    if (ws.status !== "connected") return;
+    const name = getDisplayName();
+    if (!name) return;
+    ws.sendMessage({ type: "presence.join", sender: name });
+  }, [ws.status, ws.sendMessage]);
 
   // --- Actions -----------------------------------------------------------
 
@@ -784,30 +831,35 @@ export function useWhiteboardController({ boardId, enabled, onToast }) {
   const sendChat = useCallback(
     (text) => {
       if (!canChat(state.board?.room)) {
-        onToast?.("Join a room before chatting");
+        onToast?.("Enter your name to join the board first");
         return;
       }
       const trimmed = text.trim();
       if (!trimmed) return;
-      dispatch({
-        type: "ADD_CHAT_MESSAGE",
-        message: {
-          id: createId("chat"),
-          author: state.board?.room?.userName || "You",
-          text: trimmed,
-          time: "now"
-        }
-      });
-      ws.sendMessage({ type: "chat", author: state.board?.room?.userName || "Partner", text: trimmed });
+      const name = getDisplayName() || state.board?.room?.userName || "Guest";
+      // Deliberately no local echo: the hub stamps and broadcasts the
+      // message to everyone, ourselves included, so ids, ordering and
+      // timestamps are identical on every screen.
+      ws.sendMessage({ type: "chat", author: name, text: trimmed });
       setChatText("");
     },
     [state.board, ws, onToast]
   );
 
   const handleJoinRoom = useCallback(() => {
-    dispatch({ type: "JOIN_ROOM", board: joinRoom(state.board, state.roomForm) });
-    onToast?.("Joined room");
-  }, [state.board, state.roomForm, onToast]);
+    const name = (state.roomForm?.userName || getDisplayName()).trim();
+    if (!name) {
+      onToast?.("Enter your name to join the board");
+      return;
+    }
+    rememberName(name);
+    dispatch({
+      type: "JOIN_ROOM",
+      board: joinRoom(state.board, { roomName: state.board?.title || state.board?.boardId, userName: name })
+    });
+    ws.sendMessage({ type: "presence.join", sender: name });
+    onToast?.("Joined board");
+  }, [state.board, state.roomForm, ws, onToast]);
 
   const handleLeaveRoom = useCallback(() => {
     dispatch({ type: "LEAVE_ROOM", board: leaveRoom(state.board) });

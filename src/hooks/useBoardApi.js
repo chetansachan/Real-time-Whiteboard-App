@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addBoardPage, createBoard, deleteBoard as deleteBoardApi, getBoard, getBoards, updateBoardTitle } from "../services/boardApi.js";
+import { getClientId } from "../services/identity.js";
 import { mergeRemoteBoardMetadata } from "../utils/whiteboard.js";
 
 export function useBoardsList({ enabled = true } = {}) {
   return useQuery({
-    queryKey: ["allBoards"],
-    queryFn: getBoards,
+    queryKey: ["allBoards", getClientId()],
+    queryFn: () => getBoards(getClientId()),
     enabled,
     retry: 1,
     staleTime: 0,
@@ -35,7 +36,7 @@ export function useBoardApi({ boardId, board, enabled = true, setBoard, setToast
   });
 
   const createBoardMutation = useMutation({
-    mutationFn: createBoard,
+    mutationFn: (title) => createBoard(title, getClientId()),
     onSuccess: (remoteBoard) => {
       setBoard((current) => mergeRemoteBoardMetadata(current, remoteBoard));
       queryClient.setQueryData(["board", remoteBoard.boardId], remoteBoard);

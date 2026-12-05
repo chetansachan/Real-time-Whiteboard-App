@@ -1366,6 +1366,55 @@ canvas {
   color: #ffffff;
 }
 
+.chat-bubble time {
+  justify-self: end;
+  color: #8a938d;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.chat-bubble.mine time {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.chat-system {
+  align-self: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #eef4ef;
+  color: #6d756f;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.participant-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.participant {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eef4ef;
+  color: #4a544d;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.participant.me {
+  background: #6fc276;
+  color: #ffffff;
+}
+
+.room-hint {
+  margin: 0;
+  color: #7d8681;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .chat-input {
   display: grid;
   grid-template-columns: auto 1fr auto;

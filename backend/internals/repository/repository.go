@@ -22,6 +22,7 @@ type BoardRepository interface {
 	UpdateBoardTitle(ctx context.Context, id uuid.UUID, title string) (model.Board, error)
 	AddPage(ctx context.Context, boardID uuid.UUID, name string) (model.Page, error)
 	GetAllBoards(ctx context.Context) (model.Boards, error)
+	GetBoardsByOwner(ctx context.Context, ownerID string) (model.Boards, error)
 	DeleteBoard(ctx context.Context, id uuid.UUID) error
 	SavePageElements(ctx context.Context, boardID uuid.UUID, pageID string, elements []model.Element) error
 

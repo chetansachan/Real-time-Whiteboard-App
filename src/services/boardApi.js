@@ -133,12 +133,15 @@ const safeReadText = async (response) => {
 
 // --- Board API ----------------------------------------------------------
 
-export function createBoard(title, options) {
-  return request("/api/boards", { method: "POST", body: { title }, ...options });
+export function createBoard(title, ownerId, options = {}) {
+  return request("/api/boards", { method: "POST", body: { title, ownerId }, ...options });
 }
 
-export function getBoards(options) {
-  return request("/api/boards", options);
+// The listing is always scoped to one owner; the backend returns an empty
+// list when no owner is supplied rather than every board in the database.
+export function getBoards(ownerId, options = {}) {
+  const query = ownerId ? `?ownerId=${encodeURIComponent(ownerId)}` : "";
+  return request(`/api/boards${query}`, options);
 }
 
 export function getBoard(boardId, options) {

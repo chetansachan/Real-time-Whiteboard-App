@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"realtime-whiteboard/internals/model"
 	"realtime-whiteboard/internals/service"
@@ -137,6 +140,9 @@ type Client struct {
 	ID      uuid.UUID
 	UserID  uuid.UUID
 	BoardID uuid.UUID
+	// Name is the display name announced with presence.join. Empty
+	// until the client has introduced itself.
+	Name    string
 	Hub     *Hub
 	Conn    *websocket.Conn
 	Send    chan []byte
@@ -196,11 +202,16 @@ func (h *Hub) run() {
 			)
 		case c := <-h.unregister:
 			h.mu.Lock()
-			if _, ok := h.clients[c]; ok {
+			_, existed := h.clients[c]
+			if existed {
 				delete(h.clients, c)
 				close(c.Send)
 			}
 			h.mu.Unlock()
+			if existed && c.Name != "" {
+				// Someone left: the remaining editors' count changes.
+				h.broadcastAll(h.presenceSnapshot())
+			}
 			h.logger.Info("ws_client_disconnected",
 				slog.String("board_id", h.BoardID.String()),
 				slog.String("client_id", c.ID.String()),
@@ -221,9 +232,26 @@ func (h *Hub) handleInbound(msg inboundMessage) {
 		Sender  string          `json:"sender,omitempty"`
 		PageID  string          `json:"pageId,omitempty"`
 		Payload json.RawMessage `json:"payload,omitempty"`
+		Author  string          `json:"author,omitempty"`
+		Text    string          `json:"text,omitempty"`
 	}
 	if err := json.Unmarshal(msg.content, &payload); err != nil {
 		h.logger.Warn("ws_bad_message", slog.String("error", err.Error()))
+		return
+	}
+
+	// Presence and chat are hub state, never board history: they are
+	// handled here and deliberately not written to the event log, so a
+	// newcomer only ever sees what happens after they join.
+	switch payload.Type {
+	case "presence.join":
+		h.handlePresenceJoin(msg.sender, payload.Sender)
+		return
+	case "presence.leave":
+		h.handlePresenceLeave(msg.sender)
+		return
+	case "chat":
+		h.handleChat(payload.Author, payload.Text)
 		return
 	}
 
@@ -270,6 +298,143 @@ func (h *Hub) persistElements(pageID string, elements []model.Element) {
 	}
 }
 
+// handlePresenceJoin records the client's display name and tells the
+// whole room about it: an updated participant list plus a system chat
+// line so everyone (including the newcomer) sees who arrived.
+func (h *Hub) handlePresenceJoin(sender *Client, rawName string) {
+	name := sanitizeName(rawName)
+	if name == "" {
+		name = "Guest"
+	}
+	if sender.Name == name {
+		// Duplicate announcement on the same socket (reconnect handshake).
+		sender.Send <- h.presenceSnapshot()
+		return
+	}
+	sender.Name = name
+	h.broadcastAll(h.presenceSnapshot())
+	h.broadcastAll(systemChat(name + " joined the board"))
+	h.logger.Info("ws_presence_join",
+		slog.String("board_id", h.BoardID.String()),
+		slog.String("client_id", sender.ID.String()),
+		slog.String("name", name),
+	)
+}
+
+// handlePresenceLeave clears the name so the client stops counting as an
+// editor, then refreshes the participant list for everyone else.
+func (h *Hub) handlePresenceLeave(sender *Client) {
+	if sender.Name == "" {
+		return
+	}
+	sender.Name = ""
+	h.broadcastAll(h.presenceSnapshot())
+}
+
+// handleChat stamps a chat message on the server and echoes it to every
+// client, the sender included. Using the server as the single source of
+// truth keeps ordering, ids, and timestamps identical for everyone.
+func (h *Hub) handleChat(rawAuthor, rawText string) {
+	author := sanitizeName(rawAuthor)
+	if author == "" {
+		author = "Guest"
+	}
+	text := sanitizeChatText(rawText)
+	if text == "" {
+		return
+	}
+	payload, err := json.Marshal(map[string]any{
+		"type":   "chat",
+		"id":     uuid.NewString(),
+		"author": author,
+		"text":   text,
+		"at":     time.Now().UTC().Format(time.RFC3339),
+	})
+	if err != nil {
+		return
+	}
+	h.broadcastAll(payload)
+}
+
+func systemChat(text string) []byte {
+	payload, err := json.Marshal(map[string]any{
+		"type":   "chat",
+		"id":     uuid.NewString(),
+		"author": "System",
+		"text":   text,
+		"system": true,
+		"at":     time.Now().UTC().Format(time.RFC3339),
+	})
+	if err != nil {
+		return nil
+	}
+	return payload
+}
+
+// presenceSnapshot renders the current editors as both a list and a count.
+// The client renders the count, so a lone editor sees "1 editor".
+func (h *Hub) presenceSnapshot() []byte {
+	h.mu.RLock()
+	names := make([]string, 0, len(h.clients))
+	for c := range h.clients {
+		if c.Name != "" {
+			names = append(names, c.Name)
+		}
+	}
+	h.mu.RUnlock()
+	sort.Strings(names)
+	payload, err := json.Marshal(map[string]any{
+		"type":         "presence",
+		"count":        len(names),
+		"participants": names,
+	})
+	if err != nil {
+		return nil
+	}
+	return payload
+}
+
+func sanitizeName(raw string) string {
+	name := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(name) > 40 {
+		runes := []rune(name)
+		name = strings.TrimSpace(string(runes[:40]))
+	}
+	return name
+}
+
+func sanitizeChatText(raw string) string {
+	text := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(text) > 2000 {
+		runes := []rune(text)
+		text = string(runes[:2000])
+	}
+	return text
+}
+
+// broadcastAll delivers to every connected client, including the sender.
+// Used for server-authored messages (presence, chat) where the sender is
+// not special.
+func (h *Hub) broadcastAll(payload []byte) {
+	if len(payload) == 0 {
+		return
+	}
+	h.mu.RLock()
+	clients := make([]*Client, 0, len(h.clients))
+	for c := range h.clients {
+		clients = append(clients, c)
+	}
+	h.mu.RUnlock()
+
+	for _, c := range clients {
+		select {
+		case c.Send <- payload:
+		default:
+			h.logger.Warn("ws_slow_consumer_dropped", slog.String("client_id", c.ID.String()))
+		}
+	}
+}
+
 func (h *Hub) fanOut(sender *Client, payload []byte) {
 	h.mu.RLock()
 	clients := make([]*Client, 0, len(h.clients))
@@ -285,11 +450,17 @@ func (h *Hub) fanOut(sender *Client, payload []byte) {
 		select {
 		case c.Send <- payload:
 		default:
-			// Slow consumer: drop them so we don't block the hub.
+			// Slow consumer: drop them so we don't block the hub. The
+			// unregister send must not happen on the hub goroutine.
 			h.logger.Warn("ws_slow_consumer_dropped",
 				slog.String("client_id", c.ID.String()),
 			)
-			h.unregister <- c
+			go func(client *Client) {
+				select {
+				case h.unregister <- client:
+				case <-h.done:
+				}
+			}(c)
 		}
 	}
 }
@@ -304,7 +475,7 @@ func isElementEvent(t string) bool {
 
 func isEphemeral(t string) bool {
 	switch t {
-	case "presence.cursor", "cursor", "presence.join", "presence.leave":
+	case "presence.cursor", "cursor", "presence.join", "presence.leave", "presence", "chat":
 		return true
 	}
 	return false

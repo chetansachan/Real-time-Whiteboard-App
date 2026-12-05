@@ -42,9 +42,13 @@ func (r *PostgresBoardRepository) CreateBoard(ctx context.Context, board *model.
 		board.CreatedAt = time.Now().UTC()
 	}
 
+	var owner any
+	if board.OwnerID != "" {
+		owner = board.OwnerID
+	}
 	if _, err := tx.Exec(ctx,
-		`INSERT INTO boards (board_id, title, created_at, updated_at) VALUES ($1, $2, $3, NULL)`,
-		board.BoardID, board.Title, board.CreatedAt,
+		`INSERT INTO boards (board_id, title, created_at, updated_at, owner_id) VALUES ($1, $2, $3, NULL, $4)`,
+		board.BoardID, board.Title, board.CreatedAt, owner,
 	); err != nil {
 		return fmt.Errorf("insert board: %w", err)
 	}
@@ -82,8 +86,8 @@ func (r *PostgresBoardRepository) GetBoardByID(ctx context.Context, id uuid.UUID
 	var b model.Board
 
 	err := r.pool.QueryRow(ctx,
-		`SELECT board_id, title, created_at, updated_at FROM boards WHERE board_id = $1`, id,
-	).Scan(&b.BoardID, &b.Title, &b.CreatedAt, &b.UpdatedAt)
+		`SELECT board_id, title, created_at, updated_at, COALESCE(owner_id, '') FROM boards WHERE board_id = $1`, id,
+	).Scan(&b.BoardID, &b.Title, &b.CreatedAt, &b.UpdatedAt, &b.OwnerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Board{}, ErrBoardNotFound
 	}
@@ -200,9 +204,20 @@ func (r *PostgresBoardRepository) SavePageElements(ctx context.Context, boardID 
 
 // GetAllBoards returns every board, ordered most recent first.
 func (r *PostgresBoardRepository) GetAllBoards(ctx context.Context) (model.Boards, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT board_id, title, created_at, updated_at FROM boards ORDER BY created_at DESC`,
-	)
+	return r.queryBoards(ctx,
+		`SELECT board_id, title, created_at, updated_at, COALESCE(owner_id, '') FROM boards ORDER BY created_at DESC`)
+}
+
+// GetBoardsByOwner returns only the boards created by one browser
+// identity, so a shared link never leaks somebody else's dashboard.
+func (r *PostgresBoardRepository) GetBoardsByOwner(ctx context.Context, ownerID string) (model.Boards, error) {
+	return r.queryBoards(ctx,
+		`SELECT board_id, title, created_at, updated_at, COALESCE(owner_id, '') FROM boards WHERE owner_id = $1 ORDER BY created_at DESC`,
+		ownerID)
+}
+
+func (r *PostgresBoardRepository) queryBoards(ctx context.Context, sql string, args ...any) (model.Boards, error) {
+	rows, err := r.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return model.Boards{}, fmt.Errorf("query boards: %w", err)
 	}
@@ -211,7 +226,7 @@ func (r *PostgresBoardRepository) GetAllBoards(ctx context.Context) (model.Board
 	result := model.Boards{Boards: []model.Board{}}
 	for rows.Next() {
 		var b model.Board
-		if err := rows.Scan(&b.BoardID, &b.Title, &b.CreatedAt, &b.UpdatedAt); err != nil {
+		if err := rows.Scan(&b.BoardID, &b.Title, &b.CreatedAt, &b.UpdatedAt, &b.OwnerID); err != nil {
 			return model.Boards{}, fmt.Errorf("scan board: %w", err)
 		}
 		b.Pages = []model.Page{}

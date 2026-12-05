@@ -52,6 +52,8 @@ var _ = (*BoardService)(nil)
 // CreateBoardRequest is the body for POST /api/boards.
 type CreateBoardRequest struct {
 	Title string `json:"title"`
+	// OwnerID is the browser identity from the client's localStorage.
+	OwnerID string `json:"ownerId,omitempty"`
 }
 
 // BoardResponse is what we return to clients for single-board endpoints.
@@ -74,6 +76,7 @@ func (s *BoardService) CreateBoardService(ctx context.Context, req CreateBoardRe
 	board := model.Board{
 		BoardID:   uuid.New(),
 		Title:     title,
+		OwnerID:   normalizeOwner(req.OwnerID),
 		Pages:     []model.Page{{PageID: uuid.New(), Name: "1", Elements: []model.Element{}}},
 		CreatedAt: time.Now().UTC(),
 	}
@@ -161,6 +164,30 @@ func (s *BoardService) GetAllBoardsService(ctx context.Context) (model.Boards, e
 		return model.Boards{}, fmt.Errorf("list boards: %w", err)
 	}
 	return boards, nil
+}
+
+// GetBoardsByOwnerService returns only the boards created by one browser
+// identity. An empty owner means "nobody", never "everybody".
+func (s *BoardService) GetBoardsByOwnerService(ctx context.Context, ownerID string) (model.Boards, error) {
+	owner := normalizeOwner(ownerID)
+	if owner == "" {
+		return model.Boards{Boards: []model.Board{}}, nil
+	}
+	boards, err := s.repo.GetBoardsByOwner(ctx, owner)
+	if err != nil {
+		return model.Boards{}, fmt.Errorf("list boards: %w", err)
+	}
+	return boards, nil
+}
+
+// normalizeOwner clips the client-supplied owner id to the column size so
+// a malformed value can never fail the insert.
+func normalizeOwner(ownerID string) string {
+	owner := strings.TrimSpace(ownerID)
+	if len(owner) > 64 {
+		owner = owner[:64]
+	}
+	return owner
 }
 
 // DeleteBoardByIdService removes a board and its pages/events.

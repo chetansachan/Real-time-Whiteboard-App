@@ -3,6 +3,10 @@ import { LogIn, LogOut, MessageSquare, Send, Users } from "lucide-react";
 /**
  * Right-side room + chat panel. The host page owns the actual state
  * (board.chat, board.room, chatText) and hands down handlers.
+ *
+ * Participants and chat lines come from the hub over the websocket:
+ * the count is everyone connected right now, and the chat only holds
+ * messages sent since this tab joined.
  */
 export default function CollabPanel({
   room,
@@ -18,6 +22,9 @@ export default function CollabPanel({
 }) {
   if (!isOpen) return null;
 
+  const participants = room?.participants || [];
+  const editorLabel = participants.length === 1 ? "editor" : "editors";
+
   return (
     <aside className="collab-panel">
       {room?.isJoined ? (
@@ -25,26 +32,47 @@ export default function CollabPanel({
           <div className="participants-card">
             <div>
               <Users size={18} />
-              <strong>{room.participants?.length || 0} editors</strong>
+              <strong>
+                {participants.length} {editorLabel}
+              </strong>
             </div>
             <button className="leave-room" type="button" onClick={onLeave}>
               <LogOut size={16} />
               <span>Leave</span>
             </button>
           </div>
+          {participants.length > 0 ? (
+            <div className="participant-list" aria-label="Editors in this board">
+              {participants.map((name) => (
+                <span
+                  key={name}
+                  className={name === room.userName ? "participant me" : "participant"}
+                >
+                  {name}
+                </span>
+              ))}
+            </div>
+          ) : null}
           <div className="chat-log" aria-live="polite">
             {chat.length === 0 ? (
               <div className="empty-chat">No messages yet.</div>
             ) : (
-              chat.slice(-8).map((message) => (
-                <div
-                  key={message.id}
-                  className={message.author === room.userName ? "chat-bubble mine" : "chat-bubble"}
-                >
-                  <strong>{message.author}</strong>
-                  <span>{message.text}</span>
-                </div>
-              ))
+              chat.slice(-30).map((message) =>
+                message.system ? (
+                  <div key={message.id} className="chat-system">
+                    {message.text}
+                  </div>
+                ) : (
+                  <div
+                    key={message.id}
+                    className={message.author === room.userName ? "chat-bubble mine" : "chat-bubble"}
+                  >
+                    <strong>{message.author}</strong>
+                    <span>{message.text}</span>
+                    {message.time ? <time>{message.time}</time> : null}
+                  </div>
+                )
+              )
             )}
           </div>
         </>
@@ -52,21 +80,17 @@ export default function CollabPanel({
         <form className="room-card" onSubmit={onJoin}>
           <div className="room-heading">
             <LogIn size={18} />
-            <strong>Join room</strong>
+            <strong>Join this board</strong>
           </div>
-          <input
-            value={roomForm.roomName}
-            onChange={(e) => setRoomForm({ roomName: e.target.value })}
-            placeholder="Room name"
-            aria-label="Room name"
-          />
+          <p className="room-hint">Enter your name so the others can see who joined.</p>
           <input
             value={roomForm.userName}
             onChange={(e) => setRoomForm({ userName: e.target.value })}
             placeholder="Your name"
             aria-label="Your name"
+            autoFocus
           />
-          <button type="submit">Join collaborative room</button>
+          <button type="submit">Join board</button>
         </form>
       )}
       <form
@@ -80,7 +104,7 @@ export default function CollabPanel({
         <input
           value={chatText}
           onChange={(e) => setChatText(e.target.value)}
-          placeholder={room?.isJoined ? "Type here" : "Join room to chat"}
+          placeholder={room?.isJoined ? "Type here" : "Join board to chat"}
           aria-label="Chat message"
           disabled={!room?.isJoined}
         />

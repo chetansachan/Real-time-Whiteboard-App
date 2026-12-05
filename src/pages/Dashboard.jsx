@@ -6,6 +6,7 @@ import { useBoardsList } from "../hooks/useBoardApi.js";
 // through the Vite dev proxy. The deployed UI is a separate origin from the
 // API, so every call goes through the configured base URL instead.
 import { createBoard, deleteBoard, getBoard, updateBoardTitle } from "../services/boardApi.js";
+import { getClientId, getDisplayName, rememberName } from "../services/identity.js";
 import { useToast } from "../hooks/useToast.js";
 import Modal from "../components/Modal.jsx";
 import LoadingSpinner from "../components/LoadingSpinner.jsx";
@@ -361,19 +362,27 @@ export default function Dashboard() {
 
 function CreateBoardModal({ open, onClose, onCreated, showToast }) {
   const [title, setTitle] = useState("Unnamed Board");
+  const [userName, setUserName] = useState(() => getDisplayName());
   const [submitting, setSubmitting] = useState(false);
 
   const reset = () => {
     setTitle("Unnamed Board");
+    setUserName(getDisplayName());
     setSubmitting(false);
   };
 
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
     if (submitting) return;
+    const name = userName.trim();
+    if (!name) {
+      showToast("Enter your name so partners know who you are");
+      return;
+    }
     setSubmitting(true);
     try {
-      const board = await createBoard(title.trim() || "Untitled board");
+      rememberName(name);
+      const board = await createBoard(title.trim() || "Untitled board", getClientId());
       onClose();
       reset();
       onCreated(board.boardId);
@@ -420,6 +429,16 @@ function CreateBoardModal({ open, onClose, onCreated, showToast }) {
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
+        <label htmlFor="modal-board-name" style={{ marginTop: "14px" }}>
+          Your Name
+        </label>
+        <input
+          id="modal-board-name"
+          type="text"
+          placeholder="How partners will see you..."
+          value={userName}
+          onChange={(e) => setUserName(e.target.value)}
+        />
       </form>
     </Modal>
   );
@@ -427,12 +446,12 @@ function CreateBoardModal({ open, onClose, onCreated, showToast }) {
 
 function JoinBoardModal({ open, onClose, onJoined, showToast }) {
   const [boardId, setBoardId] = useState("");
-  const [userName, setUserName] = useState("Partner");
+  const [userName, setUserName] = useState(() => getDisplayName());
   const [submitting, setSubmitting] = useState(false);
 
   const reset = () => {
     setBoardId("");
-    setUserName("Partner");
+    setUserName(getDisplayName());
     setSubmitting(false);
   };
 
@@ -442,12 +461,18 @@ function JoinBoardModal({ open, onClose, onJoined, showToast }) {
       showToast("Please enter a valid Board ID");
       return;
     }
+    const name = userName.trim();
+    if (!name) {
+      showToast("Enter your name so the others can see who joined");
+      return;
+    }
     setSubmitting(true);
     try {
       await getBoard(boardId.trim());
+      rememberName(name);
       onClose();
       onJoined(boardId.trim());
-      showToast(`Joined board as ${userName || "Partner"}!`);
+      showToast(`Joined board as ${name}!`);
       reset();
     } catch {
       showToast("Could not find board with that ID");

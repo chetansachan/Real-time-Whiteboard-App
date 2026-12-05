@@ -267,9 +267,9 @@ export function joinRoom(board, { roomName, userName }) {
       name: cleanRoomName,
       userName: cleanUserName,
       isJoined: true,
-      participants: [
-        { id: "local-user", name: cleanUserName, color: "#64be75" }
-      ]
+      // The hub replaces this with the live participant list; until it
+      // arrives, only we are in the room.
+      participants: [cleanUserName]
     }
   };
 }

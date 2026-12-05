@@ -90,6 +90,17 @@ func (f *fakeRepo) GetAllBoards(ctx context.Context) (model.Boards, error) {
 	return out, nil
 }
 
+func (f *fakeRepo) GetBoardsByOwner(ctx context.Context, ownerID string) (model.Boards, error) {
+	f.record("GetBoardsByOwner")
+	out := model.Boards{Boards: make([]model.Board, 0, len(f.boards))}
+	for _, b := range f.boards {
+		if b.OwnerID == ownerID {
+			out.Boards = append(out.Boards, b)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeRepo) DeleteBoard(ctx context.Context, id uuid.UUID) error {
 	f.record("DeleteBoard")
 	if _, ok := f.boards[id]; !ok {

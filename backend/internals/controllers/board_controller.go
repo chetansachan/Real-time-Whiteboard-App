@@ -89,9 +89,11 @@ func (c *BoardController) AddPage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, board)
 }
 
-// ListBoards handles GET /api/boards.
+// ListBoards handles GET /api/boards?ownerId=... . The listing is
+// always scoped to one owner: without an owner id it returns an empty
+// list rather than leaking every board to a shared link.
 func (c *BoardController) ListBoards(w http.ResponseWriter, r *http.Request) {
-	boards, err := c.boardService.GetAllBoardsService(r.Context())
+	boards, err := c.boardService.GetBoardsByOwnerService(r.Context(), r.URL.Query().Get("ownerId"))
 	if err != nil {
 		writeServiceError(w, c.logger, r, err, "list boards failed")
 		return
