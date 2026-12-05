@@ -351,12 +351,7 @@ export default function Dashboard() {
                       <span>{formatDate(b.createdAt)}</span>
                       <span className="meta-sep">•</span>
                       <span>{pageCount} {pageCount === 1 ? "page" : "pages"}</span>
-                      {!isOwned && (
-                        <>
-                          <span className="meta-sep">•</span>
-                          <span className="shared-chip">Shared with you</span>
-                        </>
-                      )}
+                      {!isOwned && <span className="shared-chip">Shared with you</span>}
                     </div>
                   </div>
                 </div>
