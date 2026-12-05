@@ -23,6 +23,11 @@ type BoardRepository interface {
 	AddPage(ctx context.Context, boardID uuid.UUID, name string) (model.Page, error)
 	GetAllBoards(ctx context.Context) (model.Boards, error)
 	GetBoardsByOwner(ctx context.Context, ownerID string) (model.Boards, error)
+	// GetBoardsForClient returns the boards this browser created plus the
+	// ones it joined by id.
+	GetBoardsForClient(ctx context.Context, clientID string) (model.Boards, error)
+	AddBoardMember(ctx context.Context, boardID uuid.UUID, clientID, displayName string) error
+	RemoveBoardMember(ctx context.Context, boardID uuid.UUID, clientID string) error
 	DeleteBoard(ctx context.Context, id uuid.UUID) error
 	SavePageElements(ctx context.Context, boardID uuid.UUID, pageID string, elements []model.Element) error
 

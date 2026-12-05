@@ -32,6 +32,7 @@ var (
 	ErrPageNameRequired = errors.New("page name is required")
 	ErrBoardNotFound    = errors.New("board not found")
 	ErrInvalidID        = errors.New("invalid board id")
+	ErrClientIDRequired = errors.New("client id is required")
 )
 
 // BoardService orchestrates board operations and delegates persistence to
@@ -178,6 +179,76 @@ func (s *BoardService) GetBoardsByOwnerService(ctx context.Context, ownerID stri
 		return model.Boards{}, fmt.Errorf("list boards: %w", err)
 	}
 	return boards, nil
+}
+
+// JoinBoardRequest is the body for POST /api/boards/{id}/join.
+type JoinBoardRequest struct {
+	ClientID string `json:"clientId"`
+	Name     string `json:"name"`
+}
+
+// GetBoardsForClientService returns the boards this browser identity
+// created plus the ones it joined through their id. An empty client id
+// means "nobody", never "everybody".
+func (s *BoardService) GetBoardsForClientService(ctx context.Context, clientID string) (model.Boards, error) {
+	client := normalizeOwner(clientID)
+	if client == "" {
+		return model.Boards{Boards: []model.Board{}}, nil
+	}
+	boards, err := s.repo.GetBoardsForClient(ctx, client)
+	if err != nil {
+		return model.Boards{}, fmt.Errorf("list boards: %w", err)
+	}
+	return boards, nil
+}
+
+// JoinBoardService records that a browser joined a board, so the board
+// also appears on that browser's home page from then on.
+func (s *BoardService) JoinBoardService(ctx context.Context, idStr string, req JoinBoardRequest) error {
+	boardID, ok := parseBoardID(idStr)
+	if !ok {
+		return ErrInvalidID
+	}
+	client := normalizeOwner(req.ClientID)
+	if client == "" {
+		return ErrClientIDRequired
+	}
+	if _, err := s.repo.GetBoardByID(ctx, boardID); err != nil {
+		if errors.Is(err, repository.ErrBoardNotFound) {
+			return ErrBoardNotFound
+		}
+		return fmt.Errorf("load board: %w", err)
+	}
+	if err := s.repo.AddBoardMember(ctx, boardID, client, normalizeDisplayName(req.Name)); err != nil {
+		return fmt.Errorf("join board: %w", err)
+	}
+	return nil
+}
+
+// RemoveBoardMembershipService takes a joined board off one browser's
+// home page without deleting the board for everyone else.
+func (s *BoardService) RemoveBoardMembershipService(ctx context.Context, idStr, clientID string) error {
+	boardID, ok := parseBoardID(idStr)
+	if !ok {
+		return ErrInvalidID
+	}
+	client := normalizeOwner(clientID)
+	if client == "" {
+		return ErrClientIDRequired
+	}
+	if err := s.repo.RemoveBoardMember(ctx, boardID, client); err != nil {
+		return fmt.Errorf("remove membership: %w", err)
+	}
+	return nil
+}
+
+// normalizeDisplayName keeps the presence name within the column size.
+func normalizeDisplayName(name string) string {
+	clean := strings.TrimSpace(name)
+	if utf8.RuneCountInString(clean) > 40 {
+		clean = string([]rune(clean)[:40])
+	}
+	return clean
 }
 
 // normalizeOwner clips the client-supplied owner id to the column size so

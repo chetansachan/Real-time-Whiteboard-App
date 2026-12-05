@@ -616,6 +616,17 @@ button:disabled {
   font-size: 10px;
 }
 
+/* Marks a board that belongs to somebody else but was joined by id. */
+.shared-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(82, 196, 26, 0.16);
+  color: #7ee2a8;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .notebook-state-msg {
   grid-column: 1 / -1;
   padding: 40px 20px;

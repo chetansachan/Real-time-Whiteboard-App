@@ -31,8 +31,8 @@ import { useBoardApi } from "./useBoardApi.js";
 import { useBoardWebSocket } from "./useBoardWebSocket.js";
 import { usePersistentBoard } from "./usePersistentBoard.js";
 import { exportBoardPng } from "../utils/export.js";
-import { savePageElements } from "../services/boardApi.js";
-import { getDisplayName, rememberName } from "../services/identity.js";
+import { joinBoard, savePageElements } from "../services/boardApi.js";
+import { getClientId, getDisplayName, rememberName } from "../services/identity.js";
 
 // Chat lines carry a server timestamp (RFC3339); render a short local
 // time so bubbles read like "Ana · 14:32".
@@ -311,6 +311,14 @@ export function useWhiteboardController({ boardId, enabled, onToast }) {
     wsRef.current = ws;
   }, [ws]);
 
+  // Remember the board on this browser's home page. The server keeps one
+  // membership row per (board, browser), so a partner who arrived through
+  // a share link finds the board in "My boards" afterwards.
+  const rememberMembership = useCallback((boardId, name) => {
+    if (!boardId || !name) return;
+    joinBoard(boardId, getClientId(), name).catch(() => {});
+  }, []);
+
   // Opening a board (the creator, or a partner arriving through a share
   // link) joins the room under the stored display name. There is no
   // separate "join room" step, and the hub learns about us on connect.
@@ -323,7 +331,8 @@ export function useWhiteboardController({ boardId, enabled, onToast }) {
       type: "JOIN_ROOM",
       board: joinRoom(current, { roomName: current.room?.name || current.title, userName: name })
     });
-  }, [state.board?.boardId, state.board?.room?.isJoined, state.board?.room?.userName]);
+    rememberMembership(current.boardId, name);
+  }, [state.board?.boardId, state.board?.room?.isJoined, state.board?.room?.userName, rememberMembership]);
 
   // Announce ourselves on every (re)connect: the hub replies with the
   // participant list and tells the room who just joined.
@@ -876,8 +885,9 @@ export function useWhiteboardController({ boardId, enabled, onToast }) {
       board: joinRoom(state.board, { roomName: state.board?.title || state.board?.boardId, userName: name })
     });
     ws.sendMessage({ type: "presence.join", sender: name });
+    rememberMembership(state.board?.boardId, name);
     onToast?.("Joined board");
-  }, [state.board, state.roomForm, ws, onToast]);
+  }, [state.board, state.roomForm, ws, onToast, rememberMembership]);
 
   const handleLeaveRoom = useCallback(() => {
     dispatch({ type: "LEAVE_ROOM", board: leaveRoom(state.board) });

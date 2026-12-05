@@ -37,6 +37,8 @@ func SetupRouter(cfg *config.Config, pool repository.BoardRepository, logger *sl
 	mux.HandleFunc("PATCH /api/boards/{id}", boardController.UpdateBoard)
 	mux.HandleFunc("DELETE /api/boards/{id}", boardController.DeleteBoard)
 	mux.HandleFunc("GET /api/boards", boardController.ListBoards)
+	mux.HandleFunc("POST /api/boards/{id}/join", boardController.JoinBoard)
+	mux.HandleFunc("DELETE /api/boards/{id}/membership", boardController.LeaveBoard)
 	mux.HandleFunc("POST /api/boards/{id}/pages", boardController.AddPage)
 	mux.HandleFunc("GET /api/boards/{id}/events", boardController.GetEventsAfter)
 	// --- Elements snapshot (synchronous HTTP persist, no WS race) ---

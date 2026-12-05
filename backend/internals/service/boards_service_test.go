@@ -18,6 +18,7 @@ import (
 type fakeRepo struct {
 	boards        map[uuid.UUID]model.Board
 	pages         map[uuid.UUID][]model.Page
+	members       map[uuid.UUID]map[string]string
 	createErr     error
 	updateErr     error
 	notFoundAfter bool
@@ -26,8 +27,9 @@ type fakeRepo struct {
 
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{
-		boards: map[uuid.UUID]model.Board{},
-		pages:  map[uuid.UUID][]model.Page{},
+		boards:  map[uuid.UUID]model.Board{},
+		pages:   map[uuid.UUID][]model.Page{},
+		members: map[uuid.UUID]map[string]string{},
 	}
 }
 
@@ -99,6 +101,33 @@ func (f *fakeRepo) GetBoardsByOwner(ctx context.Context, ownerID string) (model.
 		}
 	}
 	return out, nil
+}
+
+func (f *fakeRepo) GetBoardsForClient(ctx context.Context, clientID string) (model.Boards, error) {
+	f.record("GetBoardsForClient")
+	out := model.Boards{Boards: make([]model.Board, 0, len(f.boards))}
+	for id, b := range f.boards {
+		_, joined := f.members[id][clientID]
+		if b.OwnerID == clientID || joined {
+			out.Boards = append(out.Boards, b)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRepo) AddBoardMember(ctx context.Context, boardID uuid.UUID, clientID, displayName string) error {
+	f.record("AddBoardMember")
+	if f.members[boardID] == nil {
+		f.members[boardID] = map[string]string{}
+	}
+	f.members[boardID][clientID] = displayName
+	return nil
+}
+
+func (f *fakeRepo) RemoveBoardMember(ctx context.Context, boardID uuid.UUID, clientID string) error {
+	f.record("RemoveBoardMember")
+	delete(f.members[boardID], clientID)
+	return nil
 }
 
 func (f *fakeRepo) DeleteBoard(ctx context.Context, id uuid.UUID) error {
@@ -230,5 +259,95 @@ func TestDeleteBoard_NotFound(t *testing.T) {
 	err := svc.DeleteBoardByIdService(context.Background(), uuid.NewString())
 	if !errors.Is(err, ErrBoardNotFound) {
 		t.Errorf("expected ErrBoardNotFound, got %v", err)
+	}
+}
+
+func TestJoinBoard_AppearsOnTheJoinersHomePage(t *testing.T) {
+	repo := newFakeRepo()
+	boardID := uuid.New()
+	repo.boards[boardID] = model.Board{BoardID: boardID, Title: "shared", OwnerID: "alice"}
+	svc := NewBoardService(repo)
+
+	if err := svc.JoinBoardService(context.Background(), boardID.String(), JoinBoardRequest{ClientID: "bob", Name: "  Bob  "}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := repo.members[boardID]["bob"]; got != "Bob" {
+		t.Errorf("expected the trimmed name to be stored, got %q", got)
+	}
+
+	bobBoards, err := svc.GetBoardsForClientService(context.Background(), "bob")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(bobBoards.Boards) != 1 || bobBoards.Boards[0].BoardID != boardID {
+		t.Errorf("expected the joined board on Bob's home page, got %+v", bobBoards.Boards)
+	}
+
+	// Another visitor must not inherit the membership.
+	carolBoards, err := svc.GetBoardsForClientService(context.Background(), "carol")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(carolBoards.Boards) != 0 {
+		t.Errorf("expected an empty list for Carol, got %+v", carolBoards.Boards)
+	}
+}
+
+func TestJoinBoard_UnknownBoard(t *testing.T) {
+	svc := NewBoardService(newFakeRepo())
+	err := svc.JoinBoardService(context.Background(), uuid.NewString(), JoinBoardRequest{ClientID: "bob"})
+	if !errors.Is(err, ErrBoardNotFound) {
+		t.Errorf("expected ErrBoardNotFound, got %v", err)
+	}
+}
+
+func TestJoinBoard_RequiresClientID(t *testing.T) {
+	repo := newFakeRepo()
+	boardID := uuid.New()
+	repo.boards[boardID] = model.Board{BoardID: boardID, Title: "shared"}
+	svc := NewBoardService(repo)
+
+	err := svc.JoinBoardService(context.Background(), boardID.String(), JoinBoardRequest{ClientID: "  "})
+	if !errors.Is(err, ErrClientIDRequired) {
+		t.Errorf("expected ErrClientIDRequired, got %v", err)
+	}
+	if _, ok := repo.members[boardID]; ok {
+		t.Errorf("no membership should be stored without a client id")
+	}
+}
+
+func TestRemoveMembership_HidesBoardAgain(t *testing.T) {
+	repo := newFakeRepo()
+	boardID := uuid.New()
+	repo.boards[boardID] = model.Board{BoardID: boardID, Title: "shared", OwnerID: "alice"}
+	svc := NewBoardService(repo)
+
+	if err := svc.JoinBoardService(context.Background(), boardID.String(), JoinBoardRequest{ClientID: "bob"}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := svc.RemoveBoardMembershipService(context.Background(), boardID.String(), "bob"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boards, err := svc.GetBoardsForClientService(context.Background(), "bob")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(boards.Boards) != 0 {
+		t.Errorf("expected the board to disappear again, got %+v", boards.Boards)
+	}
+}
+
+func TestGetBoardsForClient_EmptyIDIsEmpty(t *testing.T) {
+	repo := newFakeRepo()
+	boardID := uuid.New()
+	repo.boards[boardID] = model.Board{BoardID: boardID, Title: "shared"}
+	svc := NewBoardService(repo)
+
+	boards, err := svc.GetBoardsForClientService(context.Background(), "   ")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(boards.Boards) != 0 {
+		t.Errorf("expected no boards without an identity, got %+v", boards.Boards)
 	}
 }

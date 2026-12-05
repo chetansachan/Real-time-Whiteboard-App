@@ -216,6 +216,43 @@ func (r *PostgresBoardRepository) GetBoardsByOwner(ctx context.Context, ownerID 
 		ownerID)
 }
 
+// GetBoardsForClient returns boards the client owns or joined, newest
+// first. Ownership and membership live in different tables, so the query
+// left-joins membership and keeps either match.
+func (r *PostgresBoardRepository) GetBoardsForClient(ctx context.Context, clientID string) (model.Boards, error) {
+	return r.queryBoards(ctx,
+		`SELECT b.board_id, b.title, b.created_at, b.updated_at, COALESCE(b.owner_id, '')
+		 FROM boards b
+		 LEFT JOIN board_members m ON m.board_id = b.board_id AND m.client_id = $1
+		 WHERE b.owner_id = $1 OR m.client_id IS NOT NULL
+		 ORDER BY b.created_at DESC`,
+		clientID)
+}
+
+// AddBoardMember records that a browser joined a board, so the board also
+// appears on that browser's home page. Re-joining just refreshes the name.
+func (r *PostgresBoardRepository) AddBoardMember(ctx context.Context, boardID uuid.UUID, clientID, displayName string) error {
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO board_members (board_id, client_id, display_name) VALUES ($1, $2, $3)
+		 ON CONFLICT (board_id, client_id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+		boardID, clientID, displayName)
+	if err != nil {
+		return fmt.Errorf("add board member: %w", err)
+	}
+	return nil
+}
+
+// RemoveBoardMember drops the membership row only; the board itself stays.
+func (r *PostgresBoardRepository) RemoveBoardMember(ctx context.Context, boardID uuid.UUID, clientID string) error {
+	_, err := r.pool.Exec(ctx,
+		`DELETE FROM board_members WHERE board_id = $1 AND client_id = $2`,
+		boardID, clientID)
+	if err != nil {
+		return fmt.Errorf("remove board member: %w", err)
+	}
+	return nil
+}
+
 func (r *PostgresBoardRepository) queryBoards(ctx context.Context, sql string, args ...any) (model.Boards, error) {
 	rows, err := r.pool.Query(ctx, sql, args...)
 	if err != nil {

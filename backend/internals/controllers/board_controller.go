@@ -89,16 +89,44 @@ func (c *BoardController) AddPage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, board)
 }
 
-// ListBoards handles GET /api/boards?ownerId=... . The listing is
-// always scoped to one owner: without an owner id it returns an empty
-// list rather than leaking every board to a shared link.
+// ListBoards handles GET /api/boards?ownerId=... . The listing is always
+// scoped to one browser identity and holds the boards it created plus the
+// ones it joined; without an id it returns an empty list rather than
+// leaking every board to a shared link.
 func (c *BoardController) ListBoards(w http.ResponseWriter, r *http.Request) {
-	boards, err := c.boardService.GetBoardsByOwnerService(r.Context(), r.URL.Query().Get("ownerId"))
+	boards, err := c.boardService.GetBoardsForClientService(r.Context(), r.URL.Query().Get("ownerId"))
 	if err != nil {
 		writeServiceError(w, c.logger, r, err, "list boards failed")
 		return
 	}
 	writeJSON(w, http.StatusOK, boards)
+}
+
+// JoinBoard handles POST /api/boards/{id}/join. It stores the membership
+// row that makes a board the browser joined appear on its home page.
+func (c *BoardController) JoinBoard(w http.ResponseWriter, r *http.Request) {
+	var req service.JoinBoardRequest
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+	}
+	if err := c.boardService.JoinBoardService(r.Context(), r.PathValue("id"), req); err != nil {
+		writeServiceError(w, c.logger, r, err, "join board failed")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// LeaveBoard handles DELETE /api/boards/{id}/membership?clientId=... and
+// only removes the board from one home page.
+func (c *BoardController) LeaveBoard(w http.ResponseWriter, r *http.Request) {
+	if err := c.boardService.RemoveBoardMembershipService(r.Context(), r.PathValue("id"), r.URL.Query().Get("clientId")); err != nil {
+		writeServiceError(w, c.logger, r, err, "leave board failed")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // DeleteBoard handles DELETE /api/boards/{id}.
@@ -183,6 +211,7 @@ func writeServiceError(w http.ResponseWriter, logger *slog.Logger, r *http.Reque
 	case errors.Is(err, service.ErrBoardNotFound), errors.Is(err, service.ErrInvalidID):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, service.ErrTitleTooLong),
+		errors.Is(err, service.ErrClientIDRequired),
 		errors.Is(err, service.ErrTitleInvalid),
 		errors.Is(err, service.ErrPageNameRequired),
 		errors.Is(err, service.ErrPageNameTooLong):

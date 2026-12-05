@@ -168,6 +168,26 @@ export function deleteBoard(boardId, options) {
   return request(`/api/boards/${encodeURIComponent(boardId)}`, { method: "DELETE", ...options });
 }
 
+// Remembers that this browser joined a board through its id, so the board
+// also shows up on its home page. Idempotent on the server.
+export function joinBoard(boardId, clientId, name, options) {
+  return request(`/api/boards/${encodeURIComponent(boardId)}/join`, {
+    method: "POST",
+    body: { clientId, name },
+    ...options
+  });
+}
+
+// Drops a joined board from this browser's home page. The board itself is
+// untouched for everyone else.
+export function leaveBoard(boardId, clientId, options) {
+  const query = clientId ? `?clientId=${encodeURIComponent(clientId)}` : "";
+  return request(`/api/boards/${encodeURIComponent(boardId)}/membership${query}`, {
+    method: "DELETE",
+    ...options
+  });
+}
+
 /**
  * Synchronously persist a page's full element list via REST (PUT).
  * Use this for operations that must be durable (erase, clear) since it

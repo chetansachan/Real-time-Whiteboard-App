@@ -5,7 +5,7 @@ import { useBoardsList } from "../hooks/useBoardApi.js";
 // This dashboard used to call relative /api/... paths, which only resolve
 // through the Vite dev proxy. The deployed UI is a separate origin from the
 // API, so every call goes through the configured base URL instead.
-import { createBoard, deleteBoard, getBoard, updateBoardTitle } from "../services/boardApi.js";
+import { createBoard, deleteBoard, getBoard, joinBoard, leaveBoard, updateBoardTitle } from "../services/boardApi.js";
 import { getClientId, getDisplayName, rememberName } from "../services/identity.js";
 import { useToast } from "../hooks/useToast.js";
 import Modal from "../components/Modal.jsx";
@@ -80,6 +80,20 @@ export default function Dashboard() {
         toast.show("Board deleted");
       } catch {
         toast.show("Could not delete board");
+      }
+    },
+    [refetch, toast]
+  );
+
+  const handleLeaveSharedBoard = useCallback(
+    async (b) => {
+      setActiveMenuBoardId(null);
+      try {
+        await leaveBoard(b.boardId, getClientId());
+        refetch();
+        toast.show("Removed from your boards");
+      } catch {
+        toast.show("Could not remove the board");
       }
     },
     [refetch, toast]
@@ -251,6 +265,9 @@ export default function Dashboard() {
               const IconComp = CARD_ICONS[idx % CARD_ICONS.length];
               const isMenuOpen = activeMenuBoardId === b.boardId;
               const pageCount = (b.pages && b.pages.length) || 1;
+              // A board this browser joined through an id is owned by
+              // somebody else, so it can only be removed from the list.
+              const isOwned = !b.ownerId || b.ownerId === getClientId();
               return (
                 <div
                   key={b.boardId}
@@ -307,15 +324,22 @@ export default function Dashboard() {
                             <Copy size={14} />
                             <span>Copy ID</span>
                           </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="delete-item"
-                            onClick={() => handleDeleteBoard(b)}
-                          >
-                            <Trash2 size={14} color="#ef4444" />
-                            <span style={{ color: "#ef4444" }}>Delete board</span>
-                          </button>
+                          {isOwned ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="delete-item"
+                              onClick={() => handleDeleteBoard(b)}
+                            >
+                              <Trash2 size={14} color="#ef4444" />
+                              <span style={{ color: "#ef4444" }}>Delete board</span>
+                            </button>
+                          ) : (
+                            <button type="button" role="menuitem" onClick={() => handleLeaveSharedBoard(b)}>
+                              <X size={14} />
+                              <span>Remove from my boards</span>
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -327,6 +351,12 @@ export default function Dashboard() {
                       <span>{formatDate(b.createdAt)}</span>
                       <span className="meta-sep">•</span>
                       <span>{pageCount} {pageCount === 1 ? "page" : "pages"}</span>
+                      {!isOwned && (
+                        <>
+                          <span className="meta-sep">•</span>
+                          <span className="shared-chip">Shared with you</span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -474,6 +504,9 @@ function JoinBoardModal({ open, onClose, onJoined, showToast }) {
     try {
       await getBoard(boardId.trim());
       rememberName(name);
+      // Record the membership so the board also appears on this browser's
+      // home page from now on. A failure here must not block the join.
+      await joinBoard(boardId.trim(), getClientId(), name).catch(() => {});
       onClose();
       onJoined(boardId.trim());
       showToast(`Joined board as ${name}!`);
