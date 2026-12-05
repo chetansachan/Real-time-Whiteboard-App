@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { LogIn, LogOut, MessageSquare, Send, Users } from "lucide-react";
 
 /**
@@ -21,6 +22,15 @@ export default function CollabPanel({
   setChatText,
   onSendChat
 }) {
+  // Keep the newest line in view: the panel is short, so a busy room
+  // would otherwise hide the message that just arrived below the fold.
+  const logRef = useRef(null);
+  const messageCount = chat.length;
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messageCount]);
+
   if (!isOpen) return null;
 
   // While the websocket is still connecting the server list is empty, but
@@ -57,7 +67,7 @@ export default function CollabPanel({
               ))}
             </div>
           ) : null}
-          <div className="chat-log" aria-live="polite">
+          <div className="chat-log" aria-live="polite" ref={logRef}>
             {chat.length === 0 ? (
               <div className="empty-chat">
                 {isConnected ? "No messages yet." : "Connecting to the room…"}
