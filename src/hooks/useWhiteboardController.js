@@ -870,7 +870,12 @@ export function useWhiteboardController({ boardId, enabled, onToast }) {
       // Deliberately no local echo: the hub stamps and broadcasts the
       // message to everyone, ourselves included, so ids, ordering and
       // timestamps are identical on every screen.
-      ws.sendMessage({ type: "chat", author: name, text: trimmed });
+      const sent = ws.sendMessage({ type: "chat", author: name, text: trimmed });
+      if (!sent) {
+        // Keep the text instead of losing it while the socket reconnects.
+        onToast?.("Still connecting to the room — try again in a moment");
+        return;
+      }
       setChatText("");
     },
     [state.board, ws, onToast]

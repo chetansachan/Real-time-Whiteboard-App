@@ -12,6 +12,7 @@ export default function CollabPanel({
   room,
   chat,
   isOpen,
+  isConnected = true,
   roomForm,
   setRoomForm,
   onJoin,
@@ -22,7 +23,10 @@ export default function CollabPanel({
 }) {
   if (!isOpen) return null;
 
-  const participants = room?.participants || [];
+  // While the websocket is still connecting the server list is empty, but
+  // whoever is looking at a joined board is in the room by definition.
+  const listed = room?.participants || [];
+  const participants = listed.length > 0 ? listed : room?.isJoined && room?.userName ? [room.userName] : [];
   const editorLabel = participants.length === 1 ? "editor" : "editors";
 
   return (
@@ -55,7 +59,9 @@ export default function CollabPanel({
           ) : null}
           <div className="chat-log" aria-live="polite">
             {chat.length === 0 ? (
-              <div className="empty-chat">No messages yet.</div>
+              <div className="empty-chat">
+                {isConnected ? "No messages yet." : "Connecting to the room…"}
+              </div>
             ) : (
               chat.slice(-30).map((message) =>
                 message.system ? (

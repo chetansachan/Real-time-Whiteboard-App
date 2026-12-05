@@ -196,6 +196,7 @@ export default function BoardEditor({ boardId, showToast }) {
         room={state.board?.room}
         chat={state.board?.chat || []}
         isOpen={isRightPanelOpen}
+        isConnected={ws.status === "connected"}
         onClose={() => setIsRightPanelOpen(false)}
         roomForm={state.roomForm}
         setRoomForm={actions.setRoomForm}

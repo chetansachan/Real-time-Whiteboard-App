@@ -22,8 +22,13 @@ export function usePersistentBoard(boardId) {
         // Validate that stored data actually belongs to this boardId.
         if (parsed && (!boardId || parsed.boardId === boardId)) {
           const board = sanitizeBoard(parsed);
-          // Chat and presence belong to a live session, not to storage.
-          return { ...board, chat: [], room: { ...board.room, participants: [] } };
+          // Chat belongs to a live session, not to storage. The participant
+          // list is rebuilt from the server on connect, but a returning
+          // editor must never see "0 editors" while the socket comes up, so
+          // we seed it with our own name.
+          const room = board.room || {};
+          const participants = room.isJoined && room.userName ? [room.userName] : [];
+          return { ...board, chat: [], room: { ...room, participants } };
         }
       }
     } catch {
