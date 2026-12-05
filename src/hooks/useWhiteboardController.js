@@ -138,7 +138,11 @@ export function useWhiteboardController({ boardId, enabled, onToast }) {
   const lastBoardJsonRef = useRef("");
   useEffect(() => {
     if (!state.board) return;
-    const json = JSON.stringify(state.board);
+    // Chat is live-only: it is never replayed by the hub, so keeping it in
+    // localStorage would show a reloading user messages that were sent
+    // before they rejoined. Presence is likewise rebuilt from the server.
+    const { chat: _chat, ...persisted } = state.board;
+    const json = JSON.stringify({ ...persisted, room: { ...persisted.room, participants: [] } });
     if (json === lastBoardJsonRef.current) return;
     lastBoardJsonRef.current = json;
     // Write directly to localStorage — do NOT call setBoard() here;

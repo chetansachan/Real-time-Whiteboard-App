@@ -21,7 +21,9 @@ export function usePersistentBoard(boardId) {
         const parsed = JSON.parse(raw);
         // Validate that stored data actually belongs to this boardId.
         if (parsed && (!boardId || parsed.boardId === boardId)) {
-          return sanitizeBoard(parsed);
+          const board = sanitizeBoard(parsed);
+          // Chat and presence belong to a live session, not to storage.
+          return { ...board, chat: [], room: { ...board.room, participants: [] } };
         }
       }
     } catch {
