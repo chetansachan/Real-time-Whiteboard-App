@@ -330,6 +330,20 @@ export function useWhiteboardController({ boardId, enabled, onToast }) {
     ws.sendMessage({ type: "presence.join", sender: name });
   }, [ws.status, ws.sendMessage]);
 
+  // Leaving the page should drop us from the editor count right away
+  // rather than waiting for the server's ping timeout.
+  useEffect(() => {
+    const leave = () => {
+      if (!getDisplayName()) return;
+      wsRef.current?.sendMessage?.({ type: "presence.leave" });
+    };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, [state.board?.boardId]);
+
   // --- Actions -----------------------------------------------------------
 
   const pushUndo = useCallback((currentElements) => {
